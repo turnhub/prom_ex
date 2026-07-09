@@ -71,7 +71,7 @@ defmodule PromEx.Plugins.ObanTest do
       assert %Polling{} = ObanPlugin.polling_metrics(otp_app: :prom_ex)
     end
 
-    test "works with multiple Oban instances with different queue configurations" do
+    test "works with multiple Oban instances with different queue configurations with default oban states" do
       polling_metrics =
         ObanPlugin.polling_metrics(
           otp_app: :prom_ex,
@@ -80,10 +80,32 @@ defmodule PromEx.Plugins.ObanTest do
 
       assert %Polling{} = polling_metrics
 
-      assert {PromEx.Plugins.Oban, :execute_queue_metrics, [supervisors]} =
+      assert {PromEx.Plugins.Oban, :execute_queue_metrics, [supervisors, included_oban_states]} =
                polling_metrics.measurements_mfa
 
       assert MapSet.equal?(MapSet.new(supervisors), MapSet.new([Oban, Oban.SuperSecret]))
+
+      assert included_oban_states == Enum.map(Oban.Job.states(), &to_string(&1))
+    end
+
+    test "works with multiple Oban instances with different queue configurations with custom oban states" do
+      custom_included_oban_states = [:available]
+
+      polling_metrics =
+        ObanPlugin.polling_metrics(
+          otp_app: :prom_ex,
+          oban_supervisors: [Oban, Oban.SuperSecret],
+          included_oban_states: custom_included_oban_states
+        )
+
+      assert %Polling{} = polling_metrics
+
+      assert {PromEx.Plugins.Oban, :execute_queue_metrics, [supervisors, included_oban_states]} =
+               polling_metrics.measurements_mfa
+
+      assert MapSet.equal?(MapSet.new(supervisors), MapSet.new([Oban, Oban.SuperSecret]))
+
+      assert included_oban_states == Enum.map(custom_included_oban_states, &to_string(&1))
     end
   end
 
