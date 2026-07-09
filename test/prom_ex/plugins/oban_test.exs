@@ -85,7 +85,7 @@ defmodule PromEx.Plugins.ObanTest do
 
       assert MapSet.equal?(MapSet.new(supervisors), MapSet.new([Oban, Oban.SuperSecret]))
 
-      assert included_oban_states == Oban.Job.states()
+      assert included_oban_states == Enum.map(Oban.Job.states(), &to_string(&1))
     end
 
     test "works with multiple Oban instances with different queue configurations with custom oban states" do
@@ -105,7 +105,7 @@ defmodule PromEx.Plugins.ObanTest do
 
       assert MapSet.equal?(MapSet.new(supervisors), MapSet.new([Oban, Oban.SuperSecret]))
 
-      assert included_oban_states == custom_included_oban_states
+      assert included_oban_states == Enum.map(custom_included_oban_states, &to_string(&1))
     end
   end
 

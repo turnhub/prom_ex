@@ -99,7 +99,11 @@ if Code.ensure_loaded?(Oban) do
       poll_rate = Keyword.get(opts, :poll_rate, 5_000)
 
       oban_supervisors = get_oban_supervisors(opts)
-      included_oban_states = Keyword.get(opts, :included_oban_states, Oban.Job.states())
+
+      included_oban_states =
+        opts
+        |> Keyword.get(:included_oban_states, Oban.Job.states())
+        |> Enum.map(&to_string(&1))
 
       polling_opts = Keyword.get(opts, :opts, [])
 
