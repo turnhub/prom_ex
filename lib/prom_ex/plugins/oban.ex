@@ -20,6 +20,9 @@ if Code.ensure_loaded?(Oban) do
     - `duration_unit`: This is an OPTIONAL option and is a `Telemetry.Metrics.time_unit()`. It can be one of:
       `:second | :millisecond | :microsecond | :nanosecond`. It is `:millisecond` by default.
 
+    - `included_oban_states`: This option is OPTIONAL and restricts which job states the queue-length poll
+      counts (default is `Oban.Job.states()`, i.e. all states).
+
     This plugin exposes the following metric groups:
     - `:oban_init_event_metrics`
     - `:oban_job_event_metrics`
@@ -55,7 +58,7 @@ if Code.ensure_loaded?(Oban) do
 
     alias PromEx.Utils
 
-    import Ecto.Query, only: [group_by: 3, select: 3]
+    import Ecto.Query, only: [group_by: 3, select: 3, where: 3]
 
     # Oban events
     @init_event [:oban, :supervisor, :init]
@@ -97,13 +100,18 @@ if Code.ensure_loaded?(Oban) do
 
       oban_supervisors = get_oban_supervisors(opts)
 
+      included_oban_states =
+        opts
+        |> Keyword.get(:included_oban_states, Oban.Job.states())
+        |> Enum.map(&to_string(&1))
+
       polling_opts = Keyword.get(opts, :opts, [])
 
       # Queue length details
       Polling.build(
         :oban_queue_poll_metrics,
         poll_rate,
-        {__MODULE__, :execute_queue_metrics, [oban_supervisors]},
+        {__MODULE__, :execute_queue_metrics, [oban_supervisors, included_oban_states]},
         [
           last_value(
             metric_prefix ++ [:queue, :length, :count],
@@ -118,7 +126,7 @@ if Code.ensure_loaded?(Oban) do
     end
 
     @doc false
-    def execute_queue_metrics(oban_supervisors) do
+    def execute_queue_metrics(oban_supervisors, included_oban_states) do
       oban_supervisors
       |> Enum.each(fn oban_supervisor ->
         oban_supervisor
@@ -126,7 +134,7 @@ if Code.ensure_loaded?(Oban) do
         |> case do
           oban_pid when is_pid(oban_pid) ->
             config = Oban.Registry.config(oban_supervisor)
-            handle_oban_queue_polling_metrics(oban_supervisor, config)
+            handle_oban_queue_polling_metrics(oban_supervisor, config, included_oban_states)
 
           _ ->
             :skip
@@ -430,15 +438,16 @@ if Code.ensure_loaded?(Oban) do
       )
     end
 
-    defp handle_oban_queue_polling_metrics(oban_supervisor, config) do
+    defp handle_oban_queue_polling_metrics(oban_supervisor, config, included_oban_states) do
       query =
         Oban.Job
+        |> where([j], j.state in ^included_oban_states)
         |> group_by([j], [j.queue, j.state])
         |> select([j], {j.queue, j.state, count(j.id)})
 
       config
       |> Oban.Repo.all(query)
-      |> include_zeros_for_missing_queue_states()
+      |> include_zeros_for_missing_queue_states(config)
       |> Enum.each(fn {{queue, state}, count} ->
         measurements = %{count: count}
         metadata = %{name: normalize_module_name(oban_supervisor), queue: queue, state: state}
@@ -447,10 +456,10 @@ if Code.ensure_loaded?(Oban) do
       end)
     end
 
-    defp include_zeros_for_missing_queue_states(query_result) do
+    defp include_zeros_for_missing_queue_states(query_result, config) do
       {_, opts} =
-        Oban.config().plugins
-        |> Enum.find({nil, [queues: Oban.config().queues]}, fn {plugin, _} ->
+        config.plugins
+        |> Enum.find({nil, [queues: config.queues]}, fn {plugin, _} ->
           plugin == Oban.Pro.Plugins.DynamicQueues
         end)
 
